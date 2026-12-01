@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Union Square in 3D · WatchTheFlock</title>
+<meta name="description" content="A 3D model of Union Square, San Francisco, showing every license plate reader and camera volunteers have mapped, with what SFPD's own policy says happens to the data." />
+<style>
+  :root {
+    --bg: #090d16; --panel: rgba(11, 16, 28, 0.92); --line: #1f2937; --text: #e2e8f0; --muted: #94a3b8;
+    --sfpd: #ef4444; --alpr: #f97316; --cam: #22d3ee; --ok: #34d399; --chip: #111827;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  a { color: #93c5fd; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; touch-action: none; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: 48px; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; background: rgba(9, 13, 22, 0.88); border-bottom: 1px solid var(--line); z-index: 5; backdrop-filter: blur(6px); }
+  header .back { color: var(--muted); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  header .back:hover { color: var(--text); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--sfpd); box-shadow: 0 0 10px var(--sfpd); flex: none; animation: pulse 1.6s infinite; }
+  header .spacer { flex: 1; }
+  header .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 2px 7px; border-radius: 99px; white-space: nowrap; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+
+  #views { position: fixed; top: 58px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 4; max-width: calc(100vw - 24px); }
+  .btn { background: var(--chip); color: var(--text); border: 1px solid #334155; border-radius: 8px; padding: 8px 11px;
+    font: inherit; font-size: 13px; cursor: pointer; min-height: 38px; }
+  .btn:hover { border-color: #64748b; }
+  .btn[aria-pressed="true"] { background: #1e3a5f; border-color: #3b82f6; }
+  .btn:focus-visible, .chip:focus-within { outline: 2px solid #60a5fa; outline-offset: 2px; }
+
+  #panel { position: fixed; z-index: 4; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(8px);
+    display: flex; flex-direction: column; }
+  #panel .scroll { overflow-y: auto; padding: 12px 14px 14px; }
+  #panel h2 { font-size: 15px; margin: 0 0 6px; }
+  #panel h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  #panel p { margin: 0 0 8px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 4px; }
+  .stat { background: #0f172a; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .stat b { display: block; font-size: 20px; line-height: 1.1; }
+  .stat span { font-size: 11px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border: 1px solid #334155; border-radius: 99px;
+    padding: 6px 10px; font-size: 12px; cursor: pointer; user-select: none; min-height: 34px; }
+  .chip input { margin: 0; accent-color: #3b82f6; }
+  .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  #readout { background: #0f172a; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  #readout .big { font-size: 22px; font-weight: 700; color: var(--sfpd); }
+  #log { list-style: none; margin: 6px 0 0; padding: 0; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1; }
+  #log li { padding: 3px 0; border-top: 1px dashed #1e293b; }
+  #log li b { color: #fca5a5; }
+  #detail { display: none; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; margin: 4px 0 10px; }
+  #detail.on { display: block; }
+  #detail h4 { margin: 0 0 4px; font-size: 14px; }
+  #detail ul { margin: 6px 0 6px 18px; padding: 0; }
+  #detail li { margin: 3px 0; }
+  #detail .close { float: right; background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer; min-width: 32px; min-height: 32px; }
+  blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid #475569; background: #0b1222; font-size: 12.5px; }
+  blockquote cite { display: block; color: var(--muted); font-style: normal; font-size: 11px; margin-top: 3px; }
+  #follow { display: none; margin-top: 8px; padding: 8px 10px; border: 1px solid #3b82f6; border-radius: 8px; background: #0c1a33; }
+  #follow.on { display: block; }
+  .plate { font: 700 11px ui-monospace, Menlo, monospace; background: #f8fafc; color: #0f172a; border: 2px solid #1e3a8a; border-radius: 3px;
+    padding: 1px 5px; letter-spacing: 0.08em; box-shadow: 0 0 12px rgba(239, 68, 68, 0.9); }
+  .lbl { font-size: 11px; color: #e2e8f0; text-shadow: 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; }
+  .lbl.street { color: #94a3b8; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .lbl.dev { color: #fecaca; font-weight: 600; }
+  .lbl.cam { color: #a5f3fc; font-size: 10px; }
+  .lbl.cloud { color: #fca5a5; font-size: 11px; text-align: center; line-height: 1.3; }
+  #tip { position: fixed; z-index: 6; pointer-events: none; background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px;
+    font-size: 12px; display: none; }
+  #err { display: none; position: fixed; inset: 0; z-index: 9; place-items: center; padding: 24px; text-align: center; background: var(--bg); }
+  #err.on { display: grid; }
+  #handle { display: none; }
+
+  /* Phone first: bottom sheet */
+  #panel { left: 0; right: 0; bottom: 0; max-height: 46dvh; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  #panel.collapsed .scroll > :not(.keep) { display: none; }
+  #handle { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-height: 40px; background: none; border: 0;
+    color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  #handle::before { content: ""; width: 36px; height: 4px; border-radius: 4px; background: #475569; }
+  header .tag { display: none; }
+  @media (min-width: 900px) {
+    #panel { left: auto; top: 60px; right: 12px; bottom: 12px; width: 360px; max-height: none; border-radius: 12px; }
+    #panel.collapsed .scroll > :not(.keep) { display: revert; }
+    #handle { display: none; }
+    header .tag { display: inline; }
+  }
+  @media (prefers-reduced-motion: reduce) { header .dot { animation: none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <a class="back" href="/" aria-label="Back to the WatchTheFlock app">← App</a>
+  <span class="dot" aria-hidden="true"></span>
+  <h1>Union Square, San Francisco, in 3D</h1>
+  <span class="spacer"></span>
+  <span class="tag">Geary St &amp; Stockton St · mapped devices + simulated traffic</span>
+  <a class="back" href="/heatmap.html">Heatmap →</a>
+</header>
+
+<div id="stage" aria-label="3D model of Union Square with surveillance devices"></div>
+<div id="labels"></div>
+<div id="tip"></div>
+
+<nav id="views" aria-label="Camera views">
+  <button class="btn" data-view="overview" aria-pressed="true">Overview</button>
+  <button class="btn" data-view="street">Street level</button>
+  <button class="btn" data-view="top">Bird's eye</button>
+  <button class="btn" data-view="follow">Follow a car</button>
+  <button class="btn" id="pause" aria-pressed="false">Pause traffic</button>
+</nav>
+
+<aside id="panel" aria-label="What you're looking at">
+  <button id="handle" aria-expanded="true">Details</button>
+  <div class="scroll">
+    <div class="keep">
+      <h2>Who's watching Union Square?</h2>
+    </div>
+    <div id="detail" class="keep" role="region" aria-label="Selected device"></div>
+    <p id="summary" class="muted">Loading the map…</p>
+    <div class="stats" id="stats"></div>
+
+    <div class="keep" id="readout" style="margin-top:8px">
+      <div><span class="big" id="readCount">0</span> <span class="muted small">simulated plate reads this visit</span></div>
+      <ol id="log" aria-live="polite"></ol>
+    </div>
+
+    <div id="follow" class="keep"></div>
+
+    <h3>Show</h3>
+    <div class="chips" id="layers">
+      <label class="chip"><input type="checkbox" data-layer="sfpd" checked><span class="sw" style="background:var(--sfpd)"></span>SFPD plate readers</label>
+      <label class="chip"><input type="checkbox" data-layer="alpr" checked><span class="sw" style="background:var(--alpr)"></span>Other plate readers</label>
+      <label class="chip"><input type="checkbox" data-layer="cam" checked><span class="sw" style="background:var(--cam)"></span>Cameras</label>
+      <label class="chip"><input type="checkbox" data-layer="cones" checked>Coverage cones</label>
+      <label class="chip"><input type="checkbox" data-layer="beams" checked>Location beams</label>
+      <label class="chip"><input type="checkbox" data-layer="labels" checked>Labels</label>
+    </div>
+    <p class="small muted" style="margin-top:8px">Tap or click any device to see who runs it and what happens to what it records. Drag to turn, pinch or scroll to zoom.</p>
+
+    <h3>What SFPD says</h3>
+    <div id="quotes"></div>
+
+    <h3>How to read this</h3>
+    <p class="small muted">Buildings, streets, trees and devices come from OpenStreetMap, where volunteers map cameras they can see from the street. SFPD hasn't confirmed any of these locations, since it keeps its own map private. The map is missing devices nobody has logged, and positions are approximate. The tall beams of light only mark where devices are, so you can find them from far away; real devices don't have them. The cars are a simulation: they show where a car would pass through a plate reader's view, not real traffic or real reads. Coverage cones use typical ranges (about 35 m for a plate reader), not vendor specs.</p>
+    <p class="small muted">Union Square's business district runs its own network of hundreds of private cameras. SFPD got live access to it during the 2020 protests and asked for it again in January 2023 (<a href="https://www.eff.org/deeplinks/2020/07/san-francisco-police-accessed-business-district-camera-network-spy-protestors" target="_blank" rel="noopener">EFF, 2020</a>, <a href="https://www.eff.org/deeplinks/2023/05/sfpd-obtained-live-access-business-camera-network-anticipation-tyre-nichols" target="_blank" rel="noopener">EFF, 2023</a>). OpenStreetMap doesn't say which cameras here belong to it.</p>
+    <p class="small muted" id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL.</p>
+  </div>
+</aside>
+
+<div id="err" role="alert"><div><h2 id="errTitle">Something went wrong</h2><p id="errMsg" class="muted"></p><p><a href="/">Back to the app</a></p></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $ = (s) => document.querySelector(s);
+function fail(title, msg) { $('#errTitle').textContent = title; $('#errMsg').textContent = msg; $('#err').classList.add('on'); }
+
+// ---------- setup ----------
+const isSmall = window.matchMedia('(max-width: 899px)').matches;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+} catch (e) {
+  fail("Your browser couldn't start 3D graphics", "This page needs WebGL. Try a recent Chrome, Safari or Firefox, or turn on hardware acceleration in your browser settings.");
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isSmall ? 1.75 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.45;
+renderer.shadowMap.enabled = !isSmall;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('#stage').appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer({ element: $('#labels') });
+labelRenderer.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1628);
+scene.fog = new THREE.Fog(0x0e1628, 450, 1000);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 3000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 4;
+controls.maxDistance = 700;
+
+scene.add(new THREE.HemisphereLight(0xa8bbec, 0x2a3142, 1.3));
+const moon = new THREE.DirectionalLight(0xc6d4ff, 1.7);
+moon.position.set(-160, 260, 120);
+moon.castShadow = !isSmall;
+Object.assign(moon.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 10, far: 1000 });
+moon.shadow.mapSize.set(2048, 2048);
+moon.shadow.bias = -0.0005;
+scene.add(moon);
+const warm = new THREE.PointLight(0xffb36b, 0.9, 260, 1.4); // shop-window glow around the square
+warm.position.set(-80, 18, -40);
+scene.add(warm);
+
+const groups = {
+  sfpd: new THREE.Group(), alpr: new THREE.Group(), cam: new THREE.Group(),
+  cones: new THREE.Group(), beams: new THREE.Group(), labels: new THREE.Group(),
+};
+Object.values(groups).forEach((g) => scene.add(g));
+
+// ---------- helpers ----------
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const dirVec = (deg) => { const r = THREE.MathUtils.degToRad(deg); return { x: Math.sin(r), z: -Math.cos(r) }; };
+const compass = (deg) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+function label(text, cls, pos, parent = groups.labels) {
+  const el = document.createElement('div'); el.className = 'lbl ' + (cls || ''); el.textContent = text;
+  const o = new CSS2DObject(el); o.position.copy(pos); parent.add(o); return o;
+}
+function cleanRing(pts) {
+  const p = pts.slice();
+  if (p.length > 1 && p[0][0] === p[p.length - 1][0] && p[0][1] === p[p.length - 1][1]) p.pop();
+  return p;
+}
+function offsetLine(pts, off) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[Math.min(pts.length - 1, i + 1)];
+    let n1x = 0, n1z = 0, n2x = 0, n2z = 0;
+    if (i > 0) { const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1; n1x = -dz / L; n1z = dx / L; }
+    if (i < pts.length - 1) { const dx = c[0] - b[0], dz = c[1] - b[1], L = Math.hypot(dx, dz) || 1; n2x = -dz / L; n2z = dx / L; }
+    if (i === 0) { n1x = n2x; n1z = n2z; }
+    if (i === pts.length - 1) { n2x = n1x; n2z = n1z; }
+    let nx = n1x + n2x, nz = n1z + n2z; const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L;
+    const cos = Math.max(0.35, nx * n1x + nz * n1z);
+    out.push([b[0] + nx * off / cos, b[1] + nz * off / cos]);
+  }
+  return out;
+}
+function windowTexture(seed, emissive) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  g.fillStyle = emissive ? '#000' : ['#2a3140', '#30343c', '#262c38'][seed % 3]; g.fillRect(0, 0, 256, 256);
+  const n = 8, cell = 256 / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const lit = rnd() < 0.28;
+    const warmth = rnd();
+    if (emissive) g.fillStyle = lit ? (warmth < 0.7 ? '#ffcf8a' : '#cfe3ff') : '#000';
+    else g.fillStyle = lit ? '#6b6250' : '#141924';
+    g.fillRect(i * cell + 6, j * cell + 7, cell - 12, cell - 13);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 26, 1 / 28);
+  t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ---------- load ----------
+let D;
+try {
+  const r = await fetch('street3d-data.json');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  D = await r.json();
+} catch (e) {
+  fail("Couldn't load the map data", 'The model data file did not load (' + e.message + '). Refresh the page to try again.');
+  throw e;
+}
+
+// ---------- ground, roads, crossings ----------
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ color: 0x1f2534, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const block = new THREE.Mesh(new THREE.PlaneGeometry(760, 760), new THREE.MeshStandardMaterial({ color: 0x485163, roughness: 0.9 }));
+block.rotation.x = -Math.PI / 2; block.position.set(-50, 0.01, 0); block.receiveShadow = true; scene.add(block);
+
+function ribbonGeometry(list, y) {
+  const pos = [];
+  const push = (a, b, c) => pos.push(a[0], y, a[1], b[0], y, b[1], c[0], y, c[1]);
+  for (const { pts, w } of list) {
+    if (pts.length < 2) continue;
+    const L = offsetLine(pts, w / 2), R = offsetLine(pts, -w / 2);
+    for (let i = 0; i < pts.length - 1; i++) { push(L[i], R[i], L[i + 1]); push(R[i], R[i + 1], L[i + 1]); }
+    for (const p of [pts[0], pts[pts.length - 1]]) { // round caps fill the corners where ways meet
+      const seg = 14;
+      for (let k = 0; k < seg; k++) {
+        const a1 = (k / seg) * Math.PI * 2, a2 = ((k + 1) / seg) * Math.PI * 2;
+        push(p, [p[0] + Math.cos(a1) * w / 2, p[1] + Math.sin(a1) * w / 2], [p[0] + Math.cos(a2) * w / 2, p[1] + Math.sin(a2) * w / 2]);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+const driveRoads = D.roads.filter((r) => r.drive);
+const roadMesh = new THREE.Mesh(ribbonGeometry(D.roads.filter((r) => r.kind !== 'pedestrian'), 0.04),
+  new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.85, side: THREE.DoubleSide }));
+roadMesh.receiveShadow = true; scene.add(roadMesh);
+const pedMesh = new THREE.Mesh(ribbonGeometry(D.roads.filter((r) => r.kind === 'pedestrian'), 0.035),
+  new THREE.MeshStandardMaterial({ color: 0x5a6375, roughness: 0.9, side: THREE.DoubleSide }));
+pedMesh.receiveShadow = true; scene.add(pedMesh);
+
+// lane markings
+{
+  const pos = [];
+  const dashes = (pts, y) => {
+    let carry = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az);
+      for (let d = carry; d < L; d += 9) {
+        const e = Math.min(L, d + 3);
+        pos.push(ax + (bx - ax) * d / L, y, az + (bz - az) * d / L, ax + (bx - ax) * e / L, y, az + (bz - az) * e / L);
+      }
+      carry = (carry + 9 - (L % 9)) % 9;
+    }
+  };
+  for (const r of driveRoads) {
+    const lanes = Math.max(1, Math.round((r.w - 2) / 3.3));
+    if (!r.oneway) dashes(r.pts, 0.06);
+    else for (let k = 1; k < lanes; k++) dashes(offsetLine(r.pts, -lanes * 3.3 / 2 + k * 3.3), 0.06);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xe5e7eb, transparent: true, opacity: 0.8 })));
+}
+// crosswalk bars
+{
+  const bars = [];
+  for (const c of D.crossings) {
+    const p = c.pts; if (p.length < 2) continue;
+    const [ax, az] = p[0], [bx, bz] = p[p.length - 1], L = Math.hypot(bx - ax, bz - az);
+    if (L < 4 || L > 40) continue;
+    const yaw = Math.atan2(-(bz - az), bx - ax);
+    for (let d = 1; d < L - 0.8; d += 1.3) bars.push({ x: ax + (bx - ax) * d / L, z: az + (bz - az) * d / L, yaw });
+  }
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.02, 3.2), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.6 }), bars.length);
+  const o = new THREE.Object3D();
+  bars.forEach((b, i) => { o.position.set(b.x, 0.06, b.z); o.rotation.set(0, b.yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+  scene.add(im);
+}
+
+// ---------- Union Square plaza, monument, trees ----------
+const park = D.parks.find((p) => p.name === 'Union Square') || D.parks[0];
+let squareCenter = V(-81, 0, -40);
+if (park) {
+  const ring = cleanRing(park.pts);
+  const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: false }); g.rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x646c7e, emissive: 0x1c2230, roughness: 0.7 }));
+  m.name = 'plaza'; m.receiveShadow = true; scene.add(m);
+  const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+  squareCenter = V(cx, 0, cz);
+  // Dewey Monument: granite base, tall column, figure on top
+  const stone = new THREE.MeshStandardMaterial({ color: 0xb8bcc8, roughness: 0.6 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 5), stone); base.position.set(cx, 2.1, cz);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 26, 20), stone); col.position.set(cx, 16.5, cz);
+  const fig = new THREE.Mesh(new THREE.ConeGeometry(0.7, 3, 10), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.35, emissive: 0x3a2a05 }));
+  fig.position.set(cx, 31, cz);
+  [base, col, fig].forEach((m2) => { m2.castShadow = true; scene.add(m2); });
+  label('Union Square', '', V(cx, 3, cz + 18));
+  label('Dewey Monument', 'street', V(cx, 34, cz));
+}
+{
+  const inPark = (x, z) => {
+    if (!park) return false; const p = cleanRing(park.pts); let inside = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
+    }
+    return inside;
+  };
+  const palms = D.trees.filter(([x, z]) => inPark(x, z)), street = D.trees.filter(([x, z]) => !inPark(x, z));
+  const o = new THREE.Object3D();
+  const trunkM = new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: 0.9 });
+  const leafM = new THREE.MeshStandardMaterial({ color: 0x1f5135, roughness: 0.8 });
+  const palmT = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.28, 9, 6), trunkM, palms.length);
+  const palmL = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.2, 0), leafM, palms.length);
+  palms.forEach(([x, z], i) => {
+    o.position.set(x, 5.1, z); o.scale.set(1, 1, 1); o.updateMatrix(); palmT.setMatrixAt(i, o.matrix);
+    o.position.set(x, 9.8, z); o.scale.set(1.3, 0.45, 1.3); o.updateMatrix(); palmL.setMatrixAt(i, o.matrix);
+  });
+  const stT = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.2, 3, 6), trunkM, street.length);
+  const stL = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.4, 1), leafM, street.length);
+  street.forEach(([x, z], i) => {
+    o.scale.set(1, 1, 1); o.position.set(x, 1.5, z); o.updateMatrix(); stT.setMatrixAt(i, o.matrix);
+    o.position.set(x, 4.3, z); o.updateMatrix(); stL.setMatrixAt(i, o.matrix);
+  });
+  [palmT, palmL, stT, stL].forEach((m) => { m.castShadow = true; scene.add(m); });
+}
+
+// ---------- garage ramps: the driveways that run down into the Union Square Garage ----------
+// OSM maps them as one-way driveways that start at the curb on Geary (and Post) and end inside
+// the square, where they go underground. Each is drawn as an open trench that slopes down to a
+// tunnel mouth. A stencil mask cuts the opening out of the ground, sidewalk, roads and plaza.
+const ramps = [];
+if (park) {
+  const ring = cleanRing(park.pts);
+  const inside = (x, z) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      if ((ring[i][1] > z) !== (ring[j][1] > z) && x < (ring[j][0] - ring[i][0]) * (z - ring[i][1]) / (ring[j][1] - ring[i][1]) + ring[i][0]) hit = !hit;
+    }
+    return hit;
+  };
+  const sc = squareCenter;
+  for (const r of D.roads) {
+    if (r.service !== 'driveway' || r.pts.length < 2 || !r.pts.some(([x, z]) => inside(x, z))) continue;
+    let pts = r.pts.slice();
+    const d0 = Math.hypot(pts[0][0] - sc.x, pts[0][1] - sc.z), d1 = Math.hypot(pts[pts.length - 1][0] - sc.x, pts[pts.length - 1][1] - sc.z);
+    if (d0 < d1) pts.reverse(); // street end first, inner end last
+    ramps.push({ road: r, pts });
+  }
+}
+if (ramps.length) {
+  const HALF = 2.2, TOP = 0.62, DEPTH = 4.2, PORTAL = 2.6;
+  const floorPos = [], wallPos = [], backPos = [], portalPos = [], maskPos = [];
+  const quad = (arr, a, b, c, d) => arr.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const yAt = (s, L) => 0.04 - DEPTH * Math.min(1, s / L);
+  for (const rp of ramps) {
+    const pts = rp.pts, Lft = offsetLine(pts, HALF), Rgt = offsetLine(pts, -HALF);
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const L = cum[cum.length - 1];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const y0 = yAt(cum[i], L), y1 = yAt(cum[i + 1], L);
+      quad(floorPos, [Lft[i][0], y0, Lft[i][1]], [Rgt[i][0], y0, Rgt[i][1]], [Rgt[i + 1][0], y1, Rgt[i + 1][1]], [Lft[i + 1][0], y1, Lft[i + 1][1]]);
+      for (const S of [Lft, Rgt]) quad(wallPos, [S[i][0], y0, S[i][1]], [S[i + 1][0], y1, S[i + 1][1]], [S[i + 1][0], TOP, S[i + 1][1]], [S[i][0], TOP, S[i][1]]);
+      quad(maskPos, [Lft[i][0], TOP, Lft[i][1]], [Rgt[i][0], TOP, Rgt[i][1]], [Rgt[i + 1][0], TOP, Rgt[i + 1][1]], [Lft[i + 1][0], TOP, Lft[i + 1][1]]);
+    }
+    // back wall with the tunnel mouth into the garage
+    const n = pts.length - 1, l = Lft[n], rr = Rgt[n], yb = yAt(L, L), yp = yb + PORTAL;
+    const ins = 0.35, li = [l[0] + (rr[0] - l[0]) * ins / (2 * HALF), l[1] + (rr[1] - l[1]) * ins / (2 * HALF)], ri = [rr[0] + (l[0] - rr[0]) * ins / (2 * HALF), rr[1] + (l[1] - rr[1]) * ins / (2 * HALF)];
+    quad(backPos, [l[0], yp, l[1]], [rr[0], yp, rr[1]], [rr[0], TOP, rr[1]], [l[0], TOP, l[1]]);
+    quad(backPos, [l[0], yb, l[1]], [li[0], yb, li[1]], [li[0], yp, li[1]], [l[0], yp, l[1]]);
+    quad(backPos, [ri[0], yb, ri[1]], [rr[0], yb, rr[1]], [rr[0], yp, rr[1]], [ri[0], yp, ri[1]]);
+    quad(portalPos, [li[0], yb + 0.01, li[1]], [ri[0], yb + 0.01, ri[1]], [ri[0], yp, ri[1]], [li[0], yp, li[1]]);
+    rp.mouth = V((l[0] + rr[0]) / 2, yp, (l[1] + rr[1]) / 2);
+  }
+  const geo = (p) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g; };
+  const floor = new THREE.Mesh(geo(floorPos), new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.9, side: THREE.DoubleSide }));
+  const walls = new THREE.Mesh(geo(wallPos), new THREE.MeshStandardMaterial({ color: 0x9aa0ab, roughness: 0.85, side: THREE.DoubleSide }));
+  const back = new THREE.Mesh(geo(backPos), new THREE.MeshStandardMaterial({ color: 0x9aa0ab, roughness: 0.85, side: THREE.DoubleSide }));
+  const portal = new THREE.Mesh(geo(portalPos), new THREE.MeshBasicMaterial({ color: 0x07090c, side: THREE.DoubleSide }));
+  [floor, walls, back].forEach((m) => { m.receiveShadow = true; scene.add(m); });
+  scene.add(portal);
+  // a warm strip of garage light just inside each tunnel mouth
+  for (const rp of ramps) {
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
+    const e = rp.pts[rp.pts.length - 1], p = rp.pts[rp.pts.length - 2];
+    glow.position.set(rp.mouth.x, rp.mouth.y - 0.25, rp.mouth.z);
+    glow.rotation.y = Math.atan2(-(e[1] - p[1]), e[0] - p[0]) + Math.PI / 2;
+    scene.add(glow);
+  }
+  // Stencil mask: drawn first, invisible, marks the opening so the ground layers skip it.
+  const mask = new THREE.Mesh(geo(maskPos), new THREE.MeshBasicMaterial({
+    colorWrite: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+  }));
+  mask.renderOrder = -100; scene.add(mask);
+  for (const m of [ground, block, roadMesh, pedMesh, scene.getObjectByName('plaza')]) {
+    if (!m) continue;
+    Object.assign(m.material, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
+      stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
+  }
+  // one label per pair of ramps (in and out lanes sit side by side)
+  const done = [];
+  for (const rp of ramps) {
+    if (done.some((q) => q.distanceTo(rp.mouth) < 40)) continue;
+    done.push(rp.mouth);
+    label('Garage ramp', 'street', V(rp.pts[0][0], 4, rp.pts[0][1]));
+  }
+}
+
+// ---------- buildings ----------
+const wallMats = [0, 1, 2].map((i) => new THREE.MeshStandardMaterial({
+  map: windowTexture(17 + i * 31, false), emissiveMap: windowTexture(17 + i * 31, true), emissive: 0xffffff,
+  emissiveIntensity: 0.42, roughness: 0.8, metalness: 0.1 }));
+const roofMat = new THREE.MeshStandardMaterial({ color: 0x3a4152, roughness: 0.9 });
+const landmarks = /Macy|Saks|Tiffany|Apple|Westin|Grand Hyatt|Marriott Union|Neiman|Williams-Sonoma|Union Trust|Powell Street Station/;
+const labelled = new Set();
+// Split each extruded building into roof and wall pieces, then merge by material: 4 draw calls instead of ~440.
+function subGeo(g, start, count) {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const a = g.getAttribute(name); if (!a) continue;
+    out.setAttribute(name, new THREE.Float32BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize));
+  }
+  return out;
+}
+const roofGeos = [], wallGeos = [[], [], []];
+D.buildings.forEach((b, i) => {
+  const ring = cleanRing(b.pts); if (ring.length < 3) return;
+  const h = Math.max(2, b.h - (b.min || 0));
+  const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
+  let g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, b.min || 0, 0);
+  if (g.index) g = g.toNonIndexed();
+  for (const grp of g.groups) (grp.materialIndex === 0 ? roofGeos : wallGeos[i % 3]).push(subGeo(g, grp.start, grp.count));
+  g.dispose();
+  if (b.name && landmarks.test(b.name) && !labelled.has(b.name) && b.h > 8) {
+    labelled.add(b.name);
+    const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+    label(b.name, '', V(cx, b.h + 4, cz));
+  }
+});
+[[roofGeos, roofMat], ...wallGeos.map((gs, k) => [gs, wallMats[k]])].forEach(([gs, mat]) => {
+  if (!gs.length) return;
+  const m = new THREE.Mesh(mergeGeometries(gs, false), mat); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+});
+
+// street name labels: one per street, on its longest piece
+{
+  const best = {};
+  for (const r of driveRoads) {
+    if (!r.name) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const [ax, az] = r.pts[i], [bx, bz] = r.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
+      if (!best[r.name] || L > best[r.name].L) best[r.name] = { L, x: (ax + bx) / 2, z: (az + bz) / 2 };
+    }
+  }
+  Object.entries(best).forEach(([n, p]) => label(n, 'street', V(p.x, 1.5, p.z)));
+}
+
+// ---------- rail + cable car ----------
+const cableLines = [];
+for (const r of D.rails) {
+  const mat = new THREE.LineBasicMaterial({ color: r.kind === 'cable' ? 0x9ca3af : 0x64748b, transparent: true, opacity: 0.9 });
+  for (const off of [-0.55, 0.55]) {
+    const p = offsetLine(r.pts, off).map(([x, z]) => V(x, 0.08, z));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(p), mat));
+  }
+  if (r.kind === 'cable') cableLines.push(r.pts);
+}
+let cableCar = null;
+if (cableLines.length) {
+  const path = cableLines.sort((a, b) => b.length - a.length)[0];
+  const lens = [0]; for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const car = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(8.4, 2.2, 2.5), new THREE.MeshStandardMaterial({ color: 0x8b1e2b, roughness: 0.6 }));
+  body.position.y = 1.6; const roof = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.25, 2.7), new THREE.MeshStandardMaterial({ color: 0xe9e2cf }));
+  roof.position.y = 2.85; const glow = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.7, 2.55), new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffc46b, emissiveIntensity: 0.8 }));
+  glow.position.y = 2.2; [body, roof, glow].forEach((m) => { m.castShadow = true; car.add(m); });
+  scene.add(car);
+  cableCar = { car, path, lens, total: lens[lens.length - 1], s: 0, dir: 1 };
+  label('Powell cable car', 'street', V(0, 4, 0), car);
+}
+
+// ---------- surveillance devices ----------
+const devices = [];
+const pickables = [];
+const SFPD = 'San Francisco Police Department';
+D.devices.forEach((d) => {
+  const isAlpr = d.kind === 'alpr';
+  const isSfpd = isAlpr && d.operator === SFPD;
+  const cat = isSfpd ? 'sfpd' : isAlpr ? 'alpr' : 'cam';
+  const color = new THREE.Color(cat === 'sfpd' ? 0xef4444 : cat === 'alpr' ? 0xf97316 : 0x22d3ee);
+  const mount = d.mount || (isAlpr ? 'pole' : 'wall');
+  const headY = d.height || (mount === 'pole' ? (isAlpr ? 4.6 : 5) : mount === 'ceiling' ? 3 : 4.2);
+  const g = groups[cat];
+  if (mount === 'pole') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, headY, 8), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5 }));
+    pole.position.set(d.x, headY / 2, d.z); pole.castShadow = true; g.add(pole);
+  }
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x0b0f19, emissive: color, emissiveIntensity: 0.6, roughness: 0.4 });
+  const head = new THREE.Mesh(isAlpr ? new THREE.BoxGeometry(0.35, 0.55, 0.35) : (d.camType === 'dome' || !d.camType ? new THREE.SphereGeometry(0.28, 14, 10) : new THREE.BoxGeometry(0.5, 0.25, 0.25)), headMat);
+  head.position.set(d.x, headY, d.z); if (d.dir != null) head.rotation.y = -THREE.MathUtils.degToRad(d.dir); g.add(head);
+  const led = new THREE.Mesh(new THREE.SphereGeometry(isAlpr ? 0.16 : 0.1, 8, 8), new THREE.MeshBasicMaterial({ color }));
+  led.position.set(d.x, headY + (isAlpr ? 0.4 : 0.25), d.z); g.add(led);
+
+  // beacon so devices are findable from far away
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(isAlpr ? 0.25 : 0.12, isAlpr ? 0.25 : 0.12, isAlpr ? 60 : 22, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: isAlpr ? 0.18 : 0.1, blending: THREE.AdditiveBlending, depthWrite: false }));
+  beam.position.set(d.x, headY + (isAlpr ? 30 : 11), d.z); groups.beams.add(beam);
+  beam.userData.cat = cat;
+
+  // coverage cone: ground fan + translucent volume from the lens
+  const range = isAlpr ? 35 : d.camType === 'fixed' ? 22 : 14;
+  const half = d.dir == null ? 180 : isAlpr ? 15 : d.camType === 'fixed' ? 30 : 50;
+  const seg = half >= 180 ? 36 : 14;
+  const dir0 = d.dir ?? 0;
+  const arc = [];
+  for (let k = 0; k <= seg; k++) { const a = dir0 - half + (2 * half * k) / seg; const v = dirVec(a); arc.push(V(d.x + v.x * range, 0.07, d.z + v.z * range)); }
+  const fanPos = [], volPos = []; const apex = V(d.x, headY, d.z), foot = V(d.x, 0.07, d.z);
+  for (let k = 0; k < seg; k++) {
+    fanPos.push(...foot.toArray(), ...arc[k].toArray(), ...arc[k + 1].toArray());
+    volPos.push(...apex.toArray(), ...arc[k].toArray(), ...arc[k + 1].toArray());
+  }
+  const mk = (arr, op) => {
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mesh = new THREE.Mesh(geo, mat); mesh.userData.cat = cat; mesh.userData.base = op; groups.cones.add(mesh); return mesh;
+  };
+  const fan = mk(fanPos, isAlpr ? 0.3 : 0.12), vol = mk(volPos, isAlpr ? 0.11 : 0.045);
+
+  const pick = new THREE.Mesh(new THREE.SphereGeometry(isSmall ? 3.2 : 2.4, 8, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.copy(apex); scene.add(pick);
+  const dev = { d, cat, isAlpr, isSfpd, color, apex, range, half, dir: d.dir, led, headMat, fan, vol, beam, pick, flash: 0, reads: 0 };
+  pick.userData.dev = dev; pickables.push(pick); devices.push(dev);
+  const twin = devices.find((o) => o.isAlpr && o.label && o.cat === cat && Math.hypot(o.apex.x - d.x, o.apex.z - d.z) < 12);
+  if (isAlpr && twin) twin.label.element.textContent = (isSfpd ? 'SFPD Flock' : 'Plate reader') + ' ×2';
+  else if (isAlpr) dev.label = label(isSfpd ? 'SFPD Flock' : 'Plate reader', 'dev', V(d.x, headY + 2.2, d.z));
+  else { dev.label = label('Camera', 'cam', V(d.x, headY + 1.3, d.z)); dev.label.visible = false; }
+});
+const readers = devices.filter((v) => v.isAlpr && v.dir != null);
+
+// Where SFPD plate data goes: a "cloud" above the square
+const cloudPos = V(squareCenter.x, 120, squareCenter.z);
+const cloud = new THREE.Mesh(new THREE.IcosahedronGeometry(9, 1), new THREE.MeshBasicMaterial({ color: 0xef4444, wireframe: true, transparent: true, opacity: 0.55 }));
+cloud.position.copy(cloudPos); scene.add(cloud);
+const cloudCore = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff6b6b, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending }));
+cloudCore.position.copy(cloudPos); scene.add(cloudCore);
+{
+  const el = document.createElement('div'); el.className = 'lbl cloud';
+  el.innerHTML = 'Flock cloud → SFPD<br>kept 1 year · shared with ~200 agencies in 2024';
+  const o = new CSS2DObject(el); o.position.set(cloudPos.x, cloudPos.y + 14, cloudPos.z); groups.labels.add(o);
+}
+
+// ---------- traffic simulation ----------
+const key = (p) => p[0].toFixed(1) + ',' + p[1].toFixed(1);
+const edges = [], adj = new Map(), incoming = new Map();
+for (const r of driveRoads) {
+  const lanes = Math.max(1, Math.round((r.w - 2) / 3.3));
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const segs = [[r.pts[i], r.pts[i + 1]]]; if (!r.oneway) segs.push([r.pts[i + 1], r.pts[i]]);
+    for (const [a, b] of segs) {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+      const e = { a, b, L, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L, lanes, oneway: r.oneway, w: r.w, name: r.name };
+      edges.push(e); const ka = key(a), kb = key(b);
+      if (!adj.has(ka)) adj.set(ka, []); adj.get(ka).push(e);
+      incoming.set(kb, (incoming.get(kb) || 0) + 1);
+    }
+  }
+}
+const entries = edges.filter((e) => !incoming.get(key(e.a)));
+
+// ---------- traffic signals: poles on the corners, cars stop on red ----------
+// OSM puts a signal on the intersection's centre point, so the poles are moved out to the four corners.
+const SIG_PERIOD = 30;
+const signals = new Map();
+const poleSpots = [], sigHeads = [];
+D.signals.forEach(([x, z], i) => {
+  const k = key([x, z]);
+  const touching = [...(adj.get(k) || []).map((e) => [e.dx, e.dz, e.w]), ...edges.filter((e) => key(e.b) === k).map((e) => [-e.dx, -e.dz, e.w])];
+  if (!touching.length) return; // a signal on a footpath, not a road
+  const [ax, az] = touching[0];
+  let wA = 0, B = null;
+  for (const [dx, dz, w] of touching) {
+    if (Math.abs(dx * ax + dz * az) > 0.7) wA = Math.max(wA, w);
+    else if (!B) B = [dx, dz, w]; else B[2] = Math.max(B[2], w);
+  }
+  const bx = B ? B[0] : -az, bz = B ? B[1] : ax, wB = B ? B[2] : 0;
+  const sig = { ax, az, bx, bz, offset: (i * 7) % SIG_PERIOD,
+    stopA: B ? wB / 2 + 3 : 3, stopB: wA / 2 + 3 }; // where a car on each road stops
+  const ca = B ? wB / 2 + 1.4 : 0, cb = wA / 2 + 1.4;
+  for (const sa of B ? [-1, 1] : [0]) for (const sb of [-1, 1]) {
+    const px = x + ax * ca * sa + bx * cb * sb, pz = z + az * ca * sa + bz * cb * sb;
+    poleSpots.push([px, pz]);
+    // one signal head per street, on the side of the pole facing that street's traffic
+    sigHeads.push({ sig, axis: 'A', x: px + bx * 0.45 * -sb, z: pz + bz * 0.45 * -sb, dx: ax, dz: az });
+    if (B) sigHeads.push({ sig, axis: 'B', x: px + ax * 0.45 * -sa, z: pz + az * 0.45 * -sa, dx: bx, dz: bz });
+  }
+  signals.set(k, sig);
+});
+function lightFor(sig, dx, dz) {
+  const onA = Math.abs(dx * sig.ax + dz * sig.az) >= Math.abs(dx * sig.bx + dz * sig.bz);
+  const t = (clock + sig.offset) % SIG_PERIOD;
+  if (onA) return t < 12 ? 'g' : t < 15 ? 'y' : 'r';
+  return t < 15 ? 'r' : t < 27 ? 'g' : 'y';
+}
+// Real-looking signal heads: yellow housing on a black backplate, red/yellow/green lamps on both faces.
+const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.13, 4.8, 8), new THREE.MeshStandardMaterial({ color: 0x55605a, roughness: 0.6 }), poleSpots.length);
+const housingIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 1.05, 0.36), new THREE.MeshStandardMaterial({ color: 0xd9a514, roughness: 0.5 }), sigHeads.length);
+const plateIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1.45, 0.72), new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.8 }), sigHeads.length);
+const lampGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16); lampGeo.rotateZ(Math.PI / 2);
+const lampIM = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), sigHeads.length * 6);
+const LAMP = [['r', 0.33, 0xff2a2a], ['y', 0, 0xffc21a], ['g', -0.33, 0x22e06b]];
+const LAMP_ON = LAMP.map(([, , c]) => new THREE.Color(c)), LAMP_OFF = LAMP.map(([, , c]) => new THREE.Color(c).multiplyScalar(0.12));
+{
+  const o = new THREE.Object3D(), part = new THREE.Object3D();
+  poleSpots.forEach(([px, pz], i) => { o.position.set(px, 2.4, pz); o.rotation.set(0, 0, 0); o.updateMatrix(); poleIM.setMatrixAt(i, o.matrix); });
+  sigHeads.forEach((h, i) => {
+    o.position.set(h.x, 4.1, h.z); o.rotation.set(0, Math.atan2(-h.dz, h.dx), 0); o.updateMatrix(); // local +x faces along the street
+    housingIM.setMatrixAt(i, o.matrix); plateIM.setMatrixAt(i, o.matrix);
+    let n = 0;
+    for (const face of [1, -1]) LAMP.forEach(([, y], k) => {
+      part.position.set(face * 0.19, y, 0); part.updateMatrix();
+      lampIM.setMatrixAt(i * 6 + n, o.matrix.clone().multiply(part.matrix)); lampIM.setColorAt(i * 6 + n, LAMP_OFF[k]); n++;
+    });
+  });
+  poleIM.castShadow = housingIM.castShadow = true;
+  scene.add(poleIM, housingIM, plateIM, lampIM);
+}
+function updateSignalHeads() {
+  sigHeads.forEach((h, i) => {
+    const s = h.sig, st = h.axis === 'A' ? lightFor(s, s.ax, s.az) : lightFor(s, s.bx, s.bz);
+    for (let n = 0; n < 6; n++) { const k = n % 3; lampIM.setColorAt(i * 6 + n, LAMP[k][0] === st ? LAMP_ON[k] : LAMP_OFF[k]); }
+  });
+  if (lampIM.instanceColor) lampIM.instanceColor.needsUpdate = true;
+}
+
+const plateChars = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+const newPlate = () => Math.floor(Math.random() * 9 + 1) + [0, 1, 2].map(() => plateChars[Math.floor(Math.random() * plateChars.length)]).join('') + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+const CAR_N = isSmall ? 22 : 40;
+// bright paint so cars stand out on dark asphalt
+const carColors = [0xf8fafc, 0x60a5fa, 0xfbbf24, 0xf87171, 0xcbd5e1, 0x34d399, 0xa78bfa, 0xfb923c, 0x38bdf8, 0xe2e8f0];
+const bodyIM = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 1.0, 2.0), new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.3, emissive: 0x202630 }), CAR_N);
+const cabIM = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 0.65, 1.8), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.6, emissive: 0x0b1220 }), CAR_N);
+const headIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.22, 1.6), new THREE.MeshBasicMaterial({ color: 0xfff4d6 }), CAR_N);
+const tailIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.22, 1.6), new THREE.MeshBasicMaterial({ color: 0xff2d2d }), CAR_N);
+const beamShape = new THREE.Shape([new THREE.Vector2(2.3, -0.9), new THREE.Vector2(15, -3.6), new THREE.Vector2(15, 3.6), new THREE.Vector2(2.3, 0.9)]);
+const beamGeo = new THREE.ShapeGeometry(beamShape); beamGeo.rotateX(-Math.PI / 2);
+const lightIM = new THREE.InstancedMesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffe9b0, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false }), CAR_N);
+bodyIM.castShadow = true; [bodyIM, cabIM, headIM, tailIM, lightIM].forEach((m) => scene.add(m));
+const cars = [];
+function chooseNext(e) {
+  const options = (adj.get(key(e.b)) || []).filter((n) => key(n.b) !== key(e.a));
+  if (!options.length) return null;
+  options.sort((p, q) => (q.dx * e.dx + q.dz * e.dz) - (p.dx * e.dx + p.dz * e.dz)); // straight ahead first
+  return Math.random() < 0.7 ? options[0] : options[Math.floor(Math.random() * options.length)];
+}
+function laneOffset(c) {
+  const e = c.e;
+  return e.oneway ? (-e.lanes / 2 + c.lane + 0.5) * 3.3 : e.w / 4;
+}
+function rawPos(c, out) { // where the car sits on its lane right now (right of travel is (-dz, dx))
+  const e = c.e;
+  return out.set(e.a[0] + e.dx * c.t - e.dz * c.off, 0, e.a[1] + e.dz * c.t + e.dx * c.off);
+}
+const entryClear = (e) => !cars.some((o) => !o.parked && Math.hypot(o.raw.x - e.a[0], o.raw.z - e.a[1]) < 14);
+function spawn(c, anywhere) {
+  const pool = anywhere || !entries.length ? edges : entries;
+  let e = pool[Math.floor(Math.random() * pool.length)];
+  if (!anywhere) {
+    // enter only where the road edge is clear; otherwise wait off-map and try again next frame
+    const free = entries.filter(entryClear);
+    if (!free.length) { c.parked = true; c.raw.set(0, -500, 0); c.pos.copy(c.raw); return; }
+    e = free[Math.floor(Math.random() * free.length)];
+  }
+  c.parked = false;
+  c.e = e;
+  c.t = anywhere ? Math.random() * c.e.L : 0;
+  c.lane = c.e.oneway ? Math.floor(Math.random() * c.e.lanes) : 0;
+  c.off = laneOffset(c); c.next = chooseNext(c.e); c.v = c.speed * 0.6; c.stuck = 0; c.ghost = 0;
+  rawPos(c, c.raw); c.pos.copy(c.raw); c.yaw = Math.atan2(-c.e.dz, c.e.dx);
+  c.plate = newPlate(); c.readLog = []; c.lastRead = {};
+}
+for (let i = 0; i < CAR_N; i++) {
+  const c = { speed: 7 + Math.random() * 3.5, v: 0, pos: V(0, 0, 0), raw: V(0, 0, 0), yaw: 0 };
+  bodyIM.setColorAt(i, new THREE.Color(carColors[i % carColors.length]));
+  spawn(c, true); cars.push(c);
+}
+// spread the starting cars out so none overlap
+for (let pass = 0; pass < 3; pass++) for (const c of cars) if (cars.some((o) => o !== c && o.raw.distanceTo(c.raw) < 7)) spawn(c, true);
+
+const dummy = new THREE.Object3D(), tmpM = new THREE.Matrix4(), offM = new THREE.Matrix4(), tmpV = V(0, 0, 0);
+function stepCars(dt) {
+  cars.forEach((c, ci) => {
+    if (c.parked) { spawn(c, false); return; }
+    let target = c.speed, blockedByCar = false;
+    const fx = c.e.dx, fz = c.e.dz;
+
+    // traffic light at the end of this road piece, or the next one
+    let sig = signals.get(key(c.e.b)), dist = c.e.L - c.t, dirE = c.e;
+    if (!sig && c.next) { sig = signals.get(key(c.next.b)); dist += c.next.L; dirE = c.next; }
+    if (sig) {
+      const light = lightFor(sig, dirE.dx, dirE.dz);
+      const onA = Math.abs(dirE.dx * sig.ax + dirE.dz * sig.az) >= Math.abs(dirE.dx * sig.bx + dirE.dz * sig.bz);
+      const gap = dist - (onA ? sig.stopA : sig.stopB);
+      if ((light === 'r' || (light === 'y' && gap > 6)) && gap > -0.5 && gap < 45) target = Math.min(target, Math.max(0, gap * 0.8));
+    }
+
+    // keep a safe gap to any car ahead, on any road piece (always on)
+    for (const o of cars) {
+      if (o === c || o.parked) continue;
+      const rx = o.pos.x - c.pos.x, rz = o.pos.z - c.pos.z;
+      const ahead = rx * fx + rz * fz, side = rx * -fz + rz * fx;
+      if (Math.abs(side) >= 2.2) continue;
+      // directly alongside (merging): the car listed later waits
+      if ((ahead > 0.5 && ahead < 14) || (Math.abs(ahead) <= 0.5 && cars.indexOf(o) < ci)) target = Math.min(target, Math.max(0, (ahead - 6.5) * 1.3));
+    }
+    // crossing traffic: don't enter the intersection while another car is going across it
+    let blockedCross = false;
+    if (c.ghost <= 0) {
+      const remain = c.e.L - c.t, bx = c.e.b[0], bz = c.e.b[1];
+      if (remain < 16 && remain > 8) for (const o of cars) {
+        if (o === c || o.parked) continue;
+        if (Math.hypot(o.pos.x - bx, o.pos.z - bz) < 10 && Math.abs(o.e.dx * fx + o.e.dz * fz) < 0.7) {
+          target = Math.min(target, Math.max(0, (remain - 9) * 1.2)); blockedCross = true; break;
+        }
+      }
+    } else c.ghost -= dt;
+    // two cars waiting on each other across a corner: let this one go first
+    c.stuck = blockedCross && c.v < 0.3 ? c.stuck + dt : 0;
+    if (c.stuck > 4) { c.ghost = 2; c.stuck = 0; }
+
+    c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 6 : 1.5));
+    c.t += c.v * dt;
+    while (c.t > c.e.L) {
+      const rest = c.t - c.e.L, nxt = c.next;
+      if (!nxt) { spawn(c, false); break; }
+      c.e = nxt; c.next = chooseNext(nxt);
+      c.lane = nxt.oneway ? Math.min(c.lane, nxt.lanes - 1) : 0; c.t = rest;
+    }
+    // ease into the new lane position instead of jumping sideways
+    c.off += (laneOffset(c) - c.off) * Math.min(1, dt * 1.2);
+    rawPos(c, c.raw);
+    const prev = tmpV.copy(c.pos);
+    // follow the lane smoothly, never faster than the car is actually driving (no sideways snaps at corners)
+    const gapV = c.raw.clone().sub(c.pos), gapL = gapV.length(), maxStep = (c.v * 1.5 + 1) * dt;
+    if (gapL > 25) c.pos.copy(c.raw); else if (gapL > maxStep) c.pos.addScaledVector(gapV, maxStep / gapL); else c.pos.copy(c.raw);
+    const mx = c.pos.x - prev.x, mz = c.pos.z - prev.z;
+    if (mx * mx + mz * mz > 1e-4) {
+      const yaw = Math.atan2(-mz, mx);
+      let dy = yaw - c.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+      c.yaw += dy * Math.min(1, dt * 8);
+    }
+  });
+  cars.forEach((c, i) => {
+    // parked cars sit far below the map, out of sight
+    dummy.position.set(c.pos.x, c.pos.y + 0.8, c.pos.z); dummy.rotation.set(0, c.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+    bodyIM.setMatrixAt(i, dummy.matrix);
+    tmpM.copy(dummy.matrix); offM.makeTranslation(-0.3, 0.8, 0); cabIM.setMatrixAt(i, tmpM.clone().multiply(offM));
+    offM.makeTranslation(2.31, 0, 0); headIM.setMatrixAt(i, tmpM.clone().multiply(offM));
+    offM.makeTranslation(-2.31, 0, 0); tailIM.setMatrixAt(i, tmpM.clone().multiply(offM));
+    offM.makeTranslation(0, -0.72, 0); lightIM.setMatrixAt(i, tmpM.clone().multiply(offM));
+  });
+  [bodyIM, cabIM, headIM, tailIM, lightIM].forEach((m) => (m.instanceMatrix.needsUpdate = true));
+}
+
+// plate reads
+let readCount = 0, clock = 0, labelTick = 0;
+const pulses = [], plates = [];
+const logEl = $('#log');
+function checkReads() {
+  for (const c of cars) {
+    if (c.parked) continue;
+    for (const r of readers) {
+      const dx = c.pos.x - r.apex.x, dz = c.pos.z - r.apex.z, dist = Math.hypot(dx, dz);
+      if (dist > r.range || dist < 2) continue;
+      const v = dirVec(r.dir); const cos = (dx * v.x + dz * v.z) / dist;
+      if (cos < Math.cos(THREE.MathUtils.degToRad(r.half))) continue;
+      const k = r.d.id; if (c.lastRead[k] && clock - c.lastRead[k] < 20) continue;
+      c.lastRead[k] = clock; onRead(c, r);
+    }
+  }
+}
+function onRead(c, r) {
+  readCount++; r.reads++; r.flash = 1; c.readLog.push({ t: clock, where: r.d.near, sfpd: r.isSfpd });
+  $('#readCount').textContent = readCount;
+  const li = document.createElement('li');
+  const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  li.innerHTML = `${time} <b>${c.plate}</b> · ${r.isSfpd ? 'SFPD Flock' : 'unlabeled reader'}, ${r.d.near}${r.isSfpd ? ' → kept 1 yr' : ' → destination unknown'}`;
+  logEl.prepend(li); while (logEl.children.length > 5) logEl.lastChild.remove();
+  const el = document.createElement('div'); el.className = 'plate'; el.textContent = c.plate;
+  const o = new CSS2DObject(el); o.position.set(c.pos.x, 3.2, c.pos.z); scene.add(o); plates.push({ o, car: c, t: 0 });
+  const p = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), new THREE.MeshBasicMaterial({ color: r.isSfpd ? 0xff4d4d : 0xffa24d, transparent: true, blending: THREE.AdditiveBlending }));
+  scene.add(p);
+  const end = r.isSfpd ? cloudPos.clone() : r.apex.clone().add(V(0, 45, 0));
+  const ctrl = r.apex.clone().lerp(end, 0.5).add(V(0, 25, 0));
+  pulses.push({ p, a: r.apex.clone(), ctrl, b: end, t: 0, fade: !r.isSfpd });
+  if (following === c) renderFollow();
+}
+
+// ---------- panel text ----------
+const alprs = devices.filter((v) => v.isAlpr), sfpdN = alprs.filter((v) => v.isSfpd).length, camN = devices.length - alprs.length;
+$('#summary').innerHTML = `Volunteers on OpenStreetMap have logged <b>${devices.length} surveillance devices</b> within a few blocks of the square. <b>${alprs.length}</b> are license plate readers, ${sfpdN} of them SFPD's Flock cameras. SFPD won't publish its own map, so this is the best public picture there is.`;
+$('#stats').innerHTML = [[sfpdN, 'SFPD plate readers', 'var(--sfpd)'], [alprs.length - sfpdN, 'plate readers, owner unknown', 'var(--alpr)'], [camN, 'cameras, owner unknown', 'var(--cam)']]
+  .map(([n, t, c]) => `<div class="stat"><b style="color:${c}">${n}</b><span>${t}</span></div>`).join('');
+const Q = Object.fromEntries(D.quotes.map((q) => [q.id, q]));
+$('#quotes').innerHTML = ['map_secret', 'retention', 'audits'].filter((id) => Q[id])
+  .map((id) => `<blockquote>“${Q[id].text}”<cite>${Q[id].label} · checked word for word</cite></blockquote>`).join('');
+$('#credit').innerHTML += ` Data fetched ${D.fetched}.`;
+
+function showDetail(dev) {
+  selected = dev;
+  const d = dev.d, el = $('#detail');
+  const facing = d.dir != null ? `Faces ${compass(d.dir)} (${Math.round(d.dir)}°)` : 'Direction not recorded';
+  const facts = [d.mount && `Mounted on a ${d.mount}`, d.camType && `${d.camType} camera`, facing, d.manufacturer && `Made by ${d.manufacturer}`].filter(Boolean);
+  let title, body;
+  if (dev.isSfpd) {
+    title = 'SFPD plate reader (Flock Safety)';
+    body = `<ul>
+      <li>Photographs every passing plate and logs the car, time and place.</li>
+      <li>Kept for <b>1 year</b>, longer if tied to an investigation (SFPD policy).</li>
+      <li>SFPD shared plate data with <b>about 200 outside agencies</b> in 2024 (our count from its annual report).</li>
+      <li>SFPD reported <b>no internal audits</b> of the system in 2024.</li></ul>
+      <p class="small"><a href="/heatmap.html">See how SFPD's policy compares to its practice →</a></p>`;
+  } else if (dev.isAlpr) {
+    title = 'Plate reader, owner not recorded';
+    body = d.atDriveway
+      ? `<p class="small">It sits at a driveway into the garage under Union Square and faces in, so it's most likely the garage's own reader for parking, not a police camera. OpenStreetMap doesn't say who runs it. If it's private, San Francisco's surveillance ordinance doesn't cover it, because that law only applies to city departments.</p>`
+      : `<p class="small">OpenStreetMap doesn't say who runs this one. It could be SFPD, a garage, a hotel or a store. If it's private, San Francisco's surveillance ordinance doesn't cover it, because that law only applies to city departments.</p>`;
+  } else {
+    title = 'Camera, owner not recorded';
+    body = `<p class="small">Probably a store, hotel or building camera. The Union Square business district runs hundreds of its own cameras, and SFPD has asked for live access to that network. OpenStreetMap doesn't say whether this camera is one of them.</p>`;
+  }
+  el.innerHTML = `<button class="close" aria-label="Close details">×</button><h4 style="color:#${dev.color.getHexString()}">${title}</h4>
+    <div class="small muted">${d.near}</div><div class="small" style="margin-top:4px">${facts.join(' · ')}</div>
+    ${d.firstMapped ? `<div class="small muted" style="margin-top:4px">Added to OpenStreetMap by a volunteer on ${new Date(d.firstMapped + 'T12:00').toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}. ${dev.isSfpd ? "Tagged as SFPD's; SFPD hasn't confirmed it." : ''}</div>` : ''}${body}
+    ${dev.isAlpr ? `<div class="small muted">Simulated reads here this visit: <b>${dev.reads}</b></div>` : ''}
+    <div class="small" style="margin-top:6px"><a href="https://www.openstreetmap.org/node/${d.id}" target="_blank" rel="noopener">View this device on OpenStreetMap</a></div>`;
+  el.classList.add('on');
+  el.querySelector('.close').onclick = () => { el.classList.remove('on'); selected = null; };
+  $('#panel').classList.remove('collapsed'); $('#handle').setAttribute('aria-expanded', 'true');
+  $('#panel .scroll').scrollTop = 0;
+  // stand behind the device and look down its line of sight, so its cone is in view
+  if (dev.dir != null) {
+    const v = dirVec(dev.dir);
+    flyTo(dev.apex.clone().add(V(-v.x * 26, 20, -v.z * 26)), V(dev.apex.x + v.x * 14, 0, dev.apex.z + v.z * 14));
+  } else {
+    const away = dev.apex.clone().sub(squareCenter).setY(0).normalize();
+    flyTo(dev.apex.clone().add(V(-away.x * 30, 24, -away.z * 30)), dev.apex.clone());
+  }
+  setView(null);
+}
+
+// ---------- views ----------
+let following = null, selected = null, fly = null;
+function flyTo(pos, target, dur = 1.2) { fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, t: 0, dur }; }
+// On desktop the panel covers the right side, so aim a little right of the square to keep it in view.
+const aim = () => squareCenter.clone().add(V(isSmall ? 0 : 45, 0, isSmall ? 25 : 0));
+const VIEWS = {
+  overview: () => flyTo(aim().add(V(150, 300, 230)), aim()),
+  // driver's eye, southbound on Stockton, about to pass SFPD's pole at Post
+  street: () => flyTo(V(-13, 1.7, -150), V(-22, 3.5, -82)),
+  top: () => flyTo(V(squareCenter.x, 430, squareCenter.z + 1), squareCenter.clone()),
+  follow: () => {
+    // pick a car heading toward a plate reader if we can
+    following = cars.slice().sort((a, b) => a.pos.distanceTo(squareCenter) - b.pos.distanceTo(squareCenter))[0];
+    renderFollow();
+  },
+};
+function setView(name) {
+  document.querySelectorAll('#views [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === name)));
+  if (name !== 'follow') { following = null; $('#follow').classList.remove('on'); }
+  if (name) VIEWS[name]();
+}
+function renderFollow() {
+  if (!following) return;
+  const c = following, n = c.readLog.length, places = [...new Set(c.readLog.map((r) => r.where))];
+  $('#follow').innerHTML = `<div class="small muted">Following car</div><div><span class="plate" style="box-shadow:none">${c.plate}</span>
+    <span class="small"> read <b>${n}</b> time${n === 1 ? '' : 's'}${places.length ? ' at ' + places.join('; ') : ' so far'}.</span></div>
+    <div class="small muted" style="margin-top:4px">${n ? 'Each SFPD read is kept a year and can be searched by other agencies.' : 'Watch the panel as it passes a red cone.'}</div>`;
+  $('#follow').classList.add('on');
+}
+document.querySelectorAll('#views [data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+let paused = reduceMotion;
+const pauseBtn = $('#pause');
+const syncPause = () => { pauseBtn.textContent = paused ? 'Play traffic' : 'Pause traffic'; pauseBtn.setAttribute('aria-pressed', String(paused)); };
+pauseBtn.onclick = () => { paused = !paused; syncPause(); }; syncPause();
+controls.addEventListener('start', () => { fly = null; if (following) { following = null; setView(null); } });
+
+document.querySelectorAll('#layers input').forEach((inp) => (inp.onchange = () => {
+  const L = inp.dataset.layer;
+  if (groups[L]) groups[L].visible = inp.checked;
+  if (L === 'labels') $('#labels').style.display = inp.checked ? '' : 'none';
+  syncLayers();
+}));
+function syncLayers() {
+  const on = (cat) => groups[cat].visible;
+  groups.cones.children.forEach((m) => (m.visible = on(m.userData.cat)));
+  groups.beams.children.forEach((m) => (m.visible = on(m.userData.cat)));
+  devices.forEach((v) => { v.pick.visible = on(v.cat); if (v.label) v.label.visible = on(v.cat); });
+}
+const handle = $('#handle');
+handle.onclick = () => { const p = $('#panel'); p.classList.toggle('collapsed'); handle.setAttribute('aria-expanded', String(!p.classList.contains('collapsed'))); };
+if (isSmall) { $('#panel').classList.add('collapsed'); handle.setAttribute('aria-expanded', 'false'); }
+
+// picking
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = $('#tip');
+function pickAt(x, y) {
+  mouse.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(pickables.filter((p) => groups[p.userData.dev.cat].visible), false)[0];
+  return hit && hit.object.userData.dev;
+}
+let down = null;
+renderer.domElement.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+  const dev = pickAt(e.clientX, e.clientY); if (dev) showDetail(dev);
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const dev = pickAt(e.clientX, e.clientY);
+  renderer.domElement.style.cursor = dev ? 'pointer' : '';
+  if (dev) { tip.style.display = 'block'; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px';
+    tip.textContent = (dev.isSfpd ? 'SFPD plate reader' : dev.isAlpr ? 'Plate reader' : 'Camera') + ' · ' + dev.d.near; }
+  else tip.style.display = 'none';
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- loop ----------
+camera.position.set(squareCenter.x + 260, 260, squareCenter.z + 320);
+controls.target.copy(squareCenter);
+VIEWS.overview();
+const timer = new THREE.Clock();
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+function tick() {
+  const dt = Math.min(0.05, timer.getDelta());
+  clock += dt;
+  if (!paused) { stepCars(dt); checkReads(); }
+  else if (clock < 0.2) stepCars(0.001);
+
+  if (cableCar && !paused) {
+    const cc = cableCar; cc.s += cc.dir * 4 * dt;
+    if (cc.s > cc.total) { cc.s = cc.total; cc.dir = -1; } if (cc.s < 0) { cc.s = 0; cc.dir = 1; }
+    let i = 1; while (i < cc.lens.length - 1 && cc.lens[i] < cc.s) i++;
+    const a = cc.path[i - 1], b = cc.path[i], u = (cc.s - cc.lens[i - 1]) / ((cc.lens[i] - cc.lens[i - 1]) || 1);
+    cc.car.position.set(a[0] + (b[0] - a[0]) * u, 0.1, a[1] + (b[1] - a[1]) * u);
+    cc.car.rotation.y = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+  }
+  updateSignalHeads();
+  // camera labels only when you're close enough to tell them apart
+  if ((labelTick = (labelTick + 1) % 10) === 0) for (const v of devices) {
+    if (v.cat === 'cam' && v.label) v.label.visible = groups.cam.visible && camera.position.distanceTo(v.apex) < 120;
+  }
+
+  const blink = 0.5 + 0.5 * Math.sin(clock * 4);
+  for (const v of devices) {
+    v.flash = Math.max(0, v.flash - dt * 1.4);
+    v.headMat.emissiveIntensity = (v.isAlpr ? 0.5 + blink * 0.6 : 0.5) + v.flash * 2;
+    v.fan.material.opacity = v.fan.userData.base + v.flash * 0.45 + (selected === v ? 0.15 : 0);
+    v.vol.material.opacity = v.vol.userData.base + v.flash * 0.18 + (selected === v ? 0.06 : 0);
+  }
+  cloud.rotation.y += dt * 0.2; cloud.rotation.x += dt * 0.07;
+  cloudCore.scale.setScalar(1 + 0.12 * Math.sin(clock * 3));
+
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    const q = pulses[i]; q.t += dt / 1.6;
+    const t = Math.min(1, q.t), u = 1 - t;
+    q.p.position.set(u * u * q.a.x + 2 * u * t * q.ctrl.x + t * t * q.b.x, u * u * q.a.y + 2 * u * t * q.ctrl.y + t * t * q.b.y, u * u * q.a.z + 2 * u * t * q.ctrl.z + t * t * q.b.z);
+    q.p.material.opacity = q.fade ? 1 - t : 1;
+    if (q.t >= 1) { scene.remove(q.p); q.p.geometry.dispose(); q.p.material.dispose(); pulses.splice(i, 1); }
+  }
+  for (let i = plates.length - 1; i >= 0; i--) {
+    const pl = plates[i]; pl.t += dt; pl.o.position.set(pl.car.pos.x, 3.2 + pl.t * 0.6, pl.car.pos.z);
+    pl.o.element.style.opacity = String(Math.max(0, 1 - pl.t / 2.5));
+    if (pl.t > 2.5) { scene.remove(pl.o); pl.o.element.remove(); plates.splice(i, 1); }
+  }
+
+  if (fly) {
+    fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t));
+    camera.position.lerpVectors(fly.p0, fly.p1, k); controls.target.lerpVectors(fly.t0, fly.t1, k);
+    if (fly.t >= 1) fly = null;
+  } else if (following) {
+    const c = following, back = V(-Math.cos(c.yaw) * 16, 8, Math.sin(c.yaw) * 16);
+    camera.position.lerp(c.pos.clone().add(back), Math.min(1, dt * 3));
+    controls.target.lerp(c.pos.clone().add(V(0, 1.5, 0)), Math.min(1, dt * 5));
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+window.__street3d = { devices: devices.length, readers: readers.length, cars: cars.length, edges: edges.length,
+  get reads() { return readCount; }, get clock() { return clock; }, renderer, cars, signals, stepCars,
+  // test hook: run the traffic simulation forward without rendering
+  look(p, t) { setView(null); fly = null; camera.position.set(...p); controls.target.set(...t); controls.update(); },
+  view(name) { setView(name); if (fly) { camera.position.copy(fly.p1); controls.target.copy(fly.t1); fly = null; } controls.update(); },
+  select(i) { showDetail(devices[i]); if (fly) { camera.position.copy(fly.p1); controls.target.copy(fly.t1); fly = null; } },
+  fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { clock += 0.05; stepCars(0.05); checkReads(); } return readCount; } };
+</script>
+</body>
+</html>
